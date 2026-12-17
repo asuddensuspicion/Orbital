@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orbital Watch — 3D Launch Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    /* ============================================================
+       PURE AERO GLASS DESIGN SYSTEM (No OS Chrome / No Taskbar)
+       ============================================================ */
+    :root {
+      --aero-aqua: #38bdf8;
+      --glass-surface: linear-gradient(
+        165deg,
+        rgba(220, 242, 255, 0.20) 0%,
+        rgba(155, 208, 245, 0.08) 42%,
+        rgba(12, 34, 62, 0.56) 43%,
+        rgba(7, 22, 44, 0.72) 100%
+      );
+      --glass-border: rgba(215, 242, 255, 0.38);
+      --glass-inner: inset 0 1px 0 rgba(255, 255, 255, 0.52),
+                     inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+                     inset 0 -1px 0 rgba(8, 25, 48, 0.55);
+      --glass-shadow: 0 14px 36px rgba(0, 8, 22, 0.55),
+                      0 2px 8px rgba(0, 12, 30, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Segoe UI', 'Frutiger', system-ui, -apple-system, sans-serif;
+      color: #f0f9ff;
+      background:
+        radial-gradient(ellipse 120% 80% at 18% 12%, rgba(28, 126, 214, 0.36) 0%, transparent 55%),
+        radial-gradient(ellipse 95% 70% at 84% 85%, rgba(6, 182, 212, 0.26) 0%, transparent 55%),
+        radial-gradient(ellipse 80% 60% at 50% 50%, #092140 0%, #030c1a 100%);
+    }
+
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    #globe-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+    }
+    #globe-container:active { cursor: grabbing; }
+
+    .aero-panel {
+      background: var(--glass-surface);
+      backdrop-filter: blur(18px) saturate(145%);
+      -webkit-backdrop-filter: blur(18px) saturate(145%);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      box-shadow: var(--glass-shadow), var(--glass-inner);
+      position: relative;
+      overflow: hidden;
+    }
+    .aero-panel::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 44%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 100%);
+      pointer-events: none;
+      border-radius: 11px 11px 0 0;
+    }
+    .aero-panel > * { position: relative; z-index: 1; }
+
+    .aero-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #f0f9ff;
+      text-shadow: 0 1px 2px rgba(0, 12, 28, 0.65);
+      border: 1px solid rgba(200, 236, 255, 0.45);
+      background: linear-gradient(180deg, rgba(186,230,253,0.34) 0%, rgba(125,211,252,0.14) 49%, rgba(14,116,174,0.48) 50%, rgba(8,60,108,0.65) 100%);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.12), 0 2px 6px rgba(0,10,25,0.4);
+      cursor: pointer;
+      transition: all 0.16s ease;
+      user-select: none;
+    }
+    .aero-btn:hover {
+      border-color: rgba(224,246,255,0.78);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), 0 0 14px rgba(56,189,248,0.35);
+    }
+    .aero-btn:active { transform: translateY(1px); }
+    .aero-btn-emerald {
+      border-color: rgba(134,239,172,0.58);
+      background: linear-gradient(180deg, rgba(134,239,172,0.42) 0%, rgba(74,222,128,0.22) 49%, rgba(22,163,74,0.62) 50%, rgba(15,118,54,0.78) 100%);
+    }
+
+    .aero-toggle {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(6,18,36,0.85) 0%, rgba(16,40,68,0.75) 100%);
+      border: 1px solid rgba(190,225,255,0.28);
+      box-shadow: inset 0 1px 4px rgba(0,0,0,0.65);
+      cursor: pointer;
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+    }
+    .aero-toggle::after {
+      content: '';
+      position: absolute;
+      top: 2px; left: 2px;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #fff 0%, #c8e2f8 52%, #8bbde3 100%);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.55), inset 0 1px 0 #fff;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .aero-toggle.active {
+      background: linear-gradient(180deg, #38bdf8 0%, #0284c7 52%, #0369a1 100%);
+      border-color: rgba(186,230,253,0.75);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 10px rgba(56,189,248,0.5);
+    }
+    .aero-toggle.active::after { transform: translateX(18px); }
+    .aero-toggle.amber.active {
+      background: linear-gradient(180deg, #fbbf24 0%, #d97706 52%, #b45309 100%);
+      border-color: rgba(253,230,138,0.75);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 0 10px rgba(245,158,11,0.5);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      border: 1px solid rgba(255,255,255,0.28);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.35);
+    }
+    .badge-go { background: linear-gradient(180deg, rgba(74,222,128,0.35) 0%, rgba(21,128,61,0.55) 100%); color: #dcfce7; border-color: rgba(134,239,172,0.55); }
+    .badge-amber { background: linear-gradient(180deg, rgba(251,191,36,0.38) 0%, rgba(180,83,9,0.58) 100%); color: #fef3c7; border-color: rgba(253,224,71,0.55); }
+    .badge-aqua { background: linear-gradient(180deg, rgba(56,189,248,0.35) 0%, rgba(3,105,161,0.55) 100%); color: #e0f2fe; border-color: rgba(125,211,252,0.55); }
+
+    .queue-item {
+      border-radius: 9px;
+      border: 1px solid rgba(200,232,255,0.14);
+      background: rgba(8,26,52,0.38);
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .queue-item:hover { background: rgba(34,110,175,0.34); border-color: rgba(145,218,255,0.42); }
+    .queue-item.selected {
+      background: linear-gradient(180deg, rgba(56,189,248,0.30) 0%, rgba(14,116,174,0.36) 50%, rgba(7,58,104,0.56) 100%);
+      border-color: rgba(165,228,255,0.72);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.4), 0 0 14px rgba(56,189,248,0.25);
+    }
+
+    input[type='range'].aero-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 8px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(4,14,28,0.85) 0%, rgba(18,52,86,0.8) 100%);
+      border: 1px solid rgba(186,230,253,0.35);
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.7);
+      outline: none;
+    }
+    input[type='range'].aero-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 48%, #0284c7 52%, #0369a1 100%);
+      border: 1px solid rgba(255,255,255,0.85);
+      box-shadow: 0 0 10px rgba(56,189,248,0.75), inset 0 1px 0 #fff;
+      cursor: pointer;
+    }
+    input[type='range'].aero-slider::-moz-range-thumb {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 48%, #0284c7 52%, #0369a1 100%);
+      border: 1px solid rgba(255,255,255,0.85);
+      box-shadow: 0 0 10px rgba(56,189,248,0.75), inset 0 1px 0 #fff;
+      cursor: pointer;
+    }
+
+    .aero-scroll::-webkit-scrollbar { width: 5px; }
+    .aero-scroll::-webkit-scrollbar-track { background: rgba(5,18,36,0.3); border-radius: 99px; }
+    .aero-scroll::-webkit-scrollbar-thumb { background: rgba(145,212,255,0.38); border-radius: 99px; }
+
+    .aero-input {
+      background: rgba(4,15,30,0.68);
+      border: 1px solid rgba(186,230,253,0.3);
+      border-radius: 7px;
+      color: #f0f9ff;
+      padding: 4px 8px;
+      font-size: 11px;
+      outline: none;
+      width: 100%;
+    }
+    .aero-input:focus { border-color: rgba(56,189,248,0.78); box-shadow: 0 0 8px rgba(56,189,248,0.35); }
+
+    @keyframes aeroPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .dot-pulse { animation: aeroPulse 1.8s ease-in-out infinite; }
+    .panel-collapsed .panel-body { display: none !important; }
+    #toast-msg { transition: opacity 0.25s ease, transform 0.25s ease; }
+  </style>
+</head>
+<body>
+  <div id="globe-container"></div>
+
+  <div class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4 gap-3">
+    <!-- Top Row -->
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="aero-panel pointer-events-auto px-3.5 py-2 flex items-center gap-3">
+        <div class="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+             style="background: radial-gradient(circle at 35% 30%, #e0f2fe 0%, #38bdf8 40%, #0369a1 85%); box-shadow: 0 0 14px rgba(56,189,248,0.6), inset 0 1px 0 rgba(255,255,255,0.8);">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#04223d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>
+            <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold tracking-wide text-sky-50">ORBITAL WATCH</span>
+            <span id="feed-status-badge" class="badge badge-amber">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-300 dot-pulse"></span> Connecting...
+            </span>
+          </div>
+          <div class="text-[11px] text-sky-200/80 tabular-nums" id="utc-clock">UTC --:--:-- • 72h Launch Window</div>
+        </div>
+        <button id="refresh-btn" class="aero-btn ml-1">Refresh</button>
+        <a href="https://ko-fi.com/gokujang" target="_blank" rel="noopener noreferrer" class="aero-btn" title="Ad-free & open — helps cover API hosting & coffee">
+          <span>☕</span><span>Support</span>
+        </a>
+      </div>
+
+      <div class="aero-panel pointer-events-auto px-3 py-2 flex flex-col gap-2 max-w-full" id="overlays-panel">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-sky-100/90">Layers & Overlays</span>
+          <button id="toggle-overlays-collapse" class="text-[10px] text-sky-200/80 hover:text-white underline sm:hidden">Hide</button>
+        </div>
+        <div class="panel-body flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]">
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle active" data-layer="path"></div><span>Projected Path</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle active" data-layer="cone"></div><span>Visibility Cone</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle active" data-layer="clouds"></div><span>Clouds</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle active" data-layer="terminator"></div><span>Terminator</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle amber active" data-layer="twilight"></div><span class="text-amber-100">Twilight</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none"><div class="aero-toggle active" data-layer="observer"></div><span>Observer Pin</span></label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Middle Row -->
+    <div class="flex-1 min-h-0 flex items-start justify-between gap-3 overflow-hidden">
+      <aside id="queue-panel" class="aero-panel pointer-events-auto w-72 sm:w-80 max-h-full flex flex-col">
+        <div class="px-3.5 py-2.5 border-b border-sky-200/15 flex items-center justify-between">
+          <div>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-sky-50">Upcoming (Next 72h)</h2>
+            <p class="text-[10px] text-sky-200/75" id="queue-count">Loading manifest...</p>
+          </div>
+          <button id="collapse-queue-btn" class="text-[11px] font-semibold text-sky-200 hover:text-white px-2 py-0.5 rounded-full bg-white/10">Hide</button>
+        </div>
+        <div class="panel-body flex-1 min-h-0 flex flex-col">
+          <div id="launch-queue-list" class="aero-scroll overflow-y-auto p-2.5 flex flex-col gap-2 max-h-[46vh] sm:max-h-[58vh]"></div>
+          <div class="border-t border-sky-200/15 p-2.5 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-sky-200/90">Observer Location</span>
+              <button id="geo-btn" class="text-[10px] font-semibold text-sky-300 hover:text-white underline">Use My GPS</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="obs-lat" type="number" step="0.01" placeholder="Lat" class="aero-input tabular-nums" />
+              <input id="obs-lon" type="number" step="0.01" placeholder="Lon" class="aero-input tabular-nums" />
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-sky-200/80 tabular-nums">
+              <span id="obs-label">No pin set</span>
+              <div class="flex items-center gap-2">
+                <button id="place-pin-btn" class="text-amber-300 hover:text-amber-100 font-semibold">Place Pin</button>
+                <button id="apply-obs-btn" class="text-sky-300 hover:text-white font-semibold">Set Pin</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <aside id="details-panel" class="aero-panel pointer-events-auto w-72 sm:w-80 max-h-full flex flex-col">
+        <div class="px-3.5 py-2.5 border-b border-sky-200/15 flex items-center justify-between">
+          <div>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-sky-50">Mission Briefing</h2>
+            <p class="text-[10px] text-sky-200/75" id="detail-provider">—</p>
+          </div>
+          <button id="collapse-details-btn" class="text-[11px] font-semibold text-sky-200 hover:text-white px-2 py-0.5 rounded-full bg-white/10">Hide</button>
+        </div>
+        <div class="panel-body aero-scroll overflow-y-auto p-3.5 flex flex-col gap-3 max-h-[46vh] sm:max-h-[62vh]" id="mission-details-body"></div>
+      </aside>
+    </div>
+
+    <!-- Bottom Row: Timeline Scrubber + Globe Geometry Resolution Slider (1x–10x) -->
+    <div class="flex justify-center">
+      <div class="aero-panel pointer-events-auto w-full max-w-3xl px-4 py-2.5 flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <button id="play-pause-btn" class="aero-btn aero-btn-emerald w-20">
+              <svg id="play-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+              <span id="play-label">Play</span>
+            </button>
+            <button id="reset-sim-btn" class="aero-btn px-2.5">Reset</button>
+            <span class="text-sm font-bold text-emerald-300 tabular-nums" id="sim-clock">T+00:00</span>
+            <span class="text-[10px] text-sky-200/80 hidden sm:inline" id="sim-milestone">Liftoff / Pad Ready</span>
+          </div>
+          <div class="flex items-center gap-3 text-[11px] tabular-nums">
+            <div><span class="text-sky-300/75">ALT</span> <strong id="tel-alt" class="text-white">0.0</strong> <span class="text-sky-300/70">km</span></div>
+            <div><span class="text-sky-300/75">VEL</span> <strong id="tel-vel" class="text-white">0.00</strong> <span class="text-sky-300/70">km/s</span></div>
+            <div><span class="text-sky-300/75">RNG</span> <strong id="tel-rng" class="text-white">0.0</strong> <span class="text-sky-300/70">km</span></div>
+            <div class="hidden md:block border-l border-sky-200/20 pl-3">
+              <span class="text-amber-300/85">AZ/EL</span> <strong id="tel-azel" class="text-amber-100">--° / --°</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span class="text-[10px] text-sky-200/75 tabular-nums">T+00:00</span>
+          <input id="timeline-slider" type="range" min="0" max="540" step="1" value="0" class="aero-slider flex-1" />
+          <span class="text-[10px] text-sky-200/75 tabular-nums">T+09:00</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-msg" class="fixed top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none opacity-0 -translate-y-2 aero-panel px-4 py-2 text-xs font-medium text-sky-50"></div>
+
+  <script>
+    const EARTH_RADIUS_KM = 6371.0;
+    const GLOBE_RADIUS = 5.0;
+    const SIM_DURATION_SEC = 540;
+
+    const state = {
+      launches: [],
+      selectedLaunch: null,
+      simTimeSec: 0,
+      isPlaying: false,
+      lastFrameTs: performance.now(),
+      isPlacingPin: false,
+      isDraggingPin: false,
+      layers: { path: true, cone: true, clouds: true, terminator: true, twilight: true, observer: true },
+      observer: { lat: null, lon: null, label: 'No pin set' }
+    };
+
+    let toastTimer = null;
+    function showToast(text, duration = 2600) {
+      const el = document.getElementById('toast-msg');
+      el.textContent = text;
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        el.classList.remove('opacity-100', 'translate-y-0');
+      }, duration);
+    }
+
+    function latLonToVec3(lat, lon, r) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      return new THREE.Vector3(
+        -r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    function vec3ToLatLon(v) {
+      const r = v.length();
+      const lat = 90 - Math.acos(Math.max(-1, Math.min(1, v.y / r))) * (180 / Math.PI);
+      const lon = ((Math.atan2(v.z, -v.x) * (180 / Math.PI)) + 180) % 360 - 180;
+      return { lat, lon };
+    }
+
+    function getSolarDeclination(date) {
+      const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+      const dayOfYear = Math.floor((date.getTime() - start) / 86400000);
+      return -23.44 * Math.cos(((2 * Math.PI) / 365) * (dayOfYear + 10));
+    }
+
+    function getSubsolarPoint(date) {
+      const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+      return { lat: getSolarDeclination(date), lon: ((12 - utcHours) * 15 + 540) % 360 - 180 };
+    }
+
+    function isTwilightLaunch(lat, lon, isoNet) {
+      const sun = getSubsolarPoint(new Date(isoNet));
+      const toRad = Math.PI / 180;
+      const sinEl = Math.sin(lat * toRad) * Math.sin(sun.lat * toRad) +
+                    Math.cos(lat * toRad) * Math.cos(sun.lat * toRad) * Math.cos((lon - sun.lon) * toRad);
+      const el = Math.asin(Math.max(-1, Math.min(1, sinEl))) * (180 / Math.PI);
+      return el >= -16 && el <= 4;
+    }
+
+    function buildFallbackLaunches() {
+      const now = Date.now();
+      const hrs = (h) => new Date(now + h * 3600000).toISOString();
+      return [
+        { id: 'f9-1', name: 'Falcon 9 Block 5 | Starlink Group 12-4', provider: 'SpaceX', rocket: 'Falcon 9 Block 5', mission: 'Dedicated deployment of 23 Starlink V2 Mini satellites to low Earth orbit.', orbit: 'LEO', orbitAbbrev: 'LEO', inclination: 43.0, padName: 'Launch Complex 39A', locationName: 'Kennedy Space Center, FL', lat: 28.6083, lon: -80.6041, net: hrs(3.4), windowType: 'Rolling (3h)', status: 'GO', statusDesc: 'Go for Launch', booster: 'B1080 • Flight 16 (ASDS)', twilightFlag: true, webcast: 'https://www.youtube.com/@SpaceX' },
+        { id: 'el-1', name: 'Electron | Owl For One', provider: 'Rocket Lab', rocket: 'Electron', mission: 'Synthetic aperture radar imaging satellite deployment into sun-synchronous orbit.', orbit: 'SSO', orbitAbbrev: 'SSO', inclination: 97.4, padName: 'Launch Complex 1A', locationName: 'Mahia Peninsula, New Zealand', lat: -39.2615, lon: 177.8649, net: hrs(14.2), windowType: 'Rolling (1h)', status: 'GO', statusDesc: 'Go for Launch', booster: 'First Stage Recovery', twilightFlag: false, webcast: 'https://www.youtube.com/@RocketLabNZ' },
+        { id: 'vu-1', name: 'Vulcan Centaur VC2S | Cert-3', provider: 'United Launch Alliance', rocket: 'Vulcan Centaur VC2S', mission: 'Orbital certification flight demonstrating dual BE-4 engines and Centaur V upper stage.', orbit: 'GTO', orbitAbbrev: 'GTO', inclination: 28.5, padName: 'SLC-41', locationName: 'Cape Canaveral SFS, FL', lat: 28.5834, lon: -80.5830, net: hrs(26.8), windowType: 'Instantaneous', status: 'TBC', statusDesc: 'To Be Confirmed', booster: 'Expendable Core', twilightFlag: true, webcast: 'https://www.youtube.com/@ulalaunch' },
+        { id: 'f9-2', name: 'Falcon 9 Block 5 | Transporter-16', provider: 'SpaceX', rocket: 'Falcon 9 Block 5', mission: 'SmallSat rideshare mission carrying over 70 microsatellites and cubesats.', orbit: 'SSO', orbitAbbrev: 'SSO', inclination: 97.6, padName: 'SLC-4E', locationName: 'Vandenberg SFB, CA', lat: 34.6321, lon: -120.6106, net: hrs(44.5), windowType: 'Rolling (45m)', status: 'GO', statusDesc: 'Go for Launch', booster: 'B1071 • Flight 21 (RTLS)', twilightFlag: false, webcast: 'https://www.youtube.com/@SpaceX' },
+        { id: 'ps-1', name: 'PSLV-XL | EOS-09', provider: 'ISRO', rocket: 'PSLV-XL', mission: 'C-band SAR Earth observation spacecraft for coastal and agricultural monitoring.', orbit: 'SSO', orbitAbbrev: 'SSO', inclination: 97.5, padName: 'First Launch Pad', locationName: 'Satish Dhawan Space Centre, India', lat: 13.7332, lon: 80.2351, net: hrs(61.0), windowType: 'Rolling (20m)', status: 'HOLD', statusDesc: 'Upper-Level Winds Watch', booster: 'Expendable • 6x PSOM-XL', twilightFlag: false, webcast: 'https://www.youtube.com/@isroofficial5866' }
+      ];
+    }
+
+    function inferInclination(abbr, name) {
+      const txt = `${abbr || ''} ${name || ''}`.toUpperCase();
+      if (txt.includes('ISS')) return 51.6;
+      if (txt.includes('SSO') || txt.includes('POLAR') || txt.includes('SUN')) return 97.5;
+      if (txt.includes('GTO') || txt.includes('GEO')) return 28.5;
+      return 43.0;
+    }
+
+    async function fetchLaunches() {
+      const badge = document.getElementById('feed-status-badge');
+      badge.className = 'badge badge-amber';
+      badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-300 dot-pulse"></span> Fetching...`;
+
+      const now = new Date();
+      const in72h = new Date(now.getTime() + 72 * 3600000);
+      const url = `https://lldev.thespacedevs.com/2.3.0/launches/upcoming/?limit=15&mode=detailed&net__gte=${encodeURIComponent(now.toISOString())}&net__lte=${encodeURIComponent(in72h.toISOString())}`;
+
+      try {
+        let data = null;
+        let sourceLabel = 'LIVE (LL2)';
+
+        // Try GitHub Actions cached JSON first (avoids rate limits on public GitHub Pages)
+        try {
+          const cacheResp = await fetch('./data/launches.json', { cache: 'no-store' });
+          if (cacheResp.ok) {
+            const cached = await cacheResp.json();
+            if (Array.isArray(cached.results) && cached.results.length) {
+              data = cached;
+              sourceLabel = 'CACHED (LL2)';
+            }
+          }
+        } catch (_) { /* No local cache present; fall through to live API */ }
+
+        if (!data) {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 7000);
+          const resp = await fetch(url, { signal: ctrl.signal });
+          clearTimeout(t);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          data = await resp.json();
+        }
+
+        const results = Array.isArray(data.results) ? data.results : [];
+        if (!results.length) throw new Error('Empty 72h window');
+
+        state.launches = results.map((l) => {
+          const pad = l.pad || {};
+          const loc = pad.location || {};
+          const cfg = (l.rocket && l.rocket.configuration) || {};
+          const m = l.mission || {};
+          const orb = m.orbit || {};
+          const st = l.status || {};
+          const lat = parseFloat(pad.latitude ?? 28.6083);
+          const lon = parseFloat(pad.longitude ?? -80.6041);
+          const net = l.net || now.toISOString();
+          const winMs = new Date(l.window_end || net) - new Date(l.window_start || net);
+          const stName = (st.abbrev || st.name || 'TBC').toUpperCase();
+          return {
+            id: l.id || Math.random().toString(36).slice(2),
+            name: l.name || 'Unnamed Mission',
+            provider: (l.launch_service_provider && l.launch_service_provider.name) || 'Unknown Provider',
+            rocket: cfg.full_name || cfg.name || 'Orbital Vehicle',
+            mission: m.description || 'Mission profile details pending.',
+            orbit: orb.name || 'Low Earth Orbit',
+            orbitAbbrev: orb.abbrev || 'LEO',
+            inclination: inferInclination(orb.abbrev, orb.name),
+            padName: pad.name || 'Launch Pad',
+            locationName: loc.name || 'Spaceport',
+            lat, lon, net,
+            windowType: winMs <= 60000 ? 'Instantaneous' : `Rolling (${Math.round(winMs / 60000)}m)`,
+            status: stName.includes('GO') ? 'GO' : (stName.includes('HOLD') ? 'HOLD' : 'TBC'),
+            statusDesc: st.name || stName,
+            booster: cfg.reusable ? 'Reusable Core' : 'Standard Core',
+            twilightFlag: isTwilightLaunch(lat, lon, net),
+            webcast: l.vid_urls && l.vid_urls[0] ? l.vid_urls[0].url : null
+          };
+        });
+        badge.className = 'badge badge-go';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-300 dot-pulse"></span> ${sourceLabel}`;
+        showToast(`Loaded ${state.launches.length} launches (${sourceLabel})`);
+      } catch (err) {
+        state.launches = buildFallbackLaunches();
+        badge.className = 'badge badge-aqua';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-sky-300"></span> DEMO FEED`;
+        showToast('Using 72h demo feed (LL2 offline or empty)');
+      }
+
+      renderQueue();
+      renderPadPins();
+      if (state.launches.length) selectLaunch(state.launches[0].id, true);
+    }
+
+    /* Three.js Setup */
+    const container = document.getElementById('globe-container');
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 200);
+    let camRadius = 14.5, camLat = 28, camLon = -78;
+    let targetCamLat = camLat, targetCamLon = camLon, targetCamRadius = camRadius;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    container.appendChild(renderer.domElement);
+
+    // Starfield
+    (function addStars() {
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(1500 * 3);
+      for (let i = 0; i < 1500; i++) {
+        const r = 45 + Math.random() * 55;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        pos[i * 3 + 1] = r * Math.cos(phi);
+        pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.22, transparent: true, opacity: 0.7 })));
+    })();
+
+    const ambientLight = new THREE.AmbientLight(0x3a5f85, 0.36);
+    const hemiLight = new THREE.HemisphereLight(0x88c8ff, 0x0a1e36, 0.32);
+    const sunLight = new THREE.DirectionalLight(0xfffaf2, 1.12);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.38);
+    rimLight.position.set(-15, 6, -15);
+    scene.add(ambientLight, hemiLight, sunLight, rimLight);
+
+    function createEarthTextures() {
+      const w = 2048, h = 1024;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      const sc = document.createElement('canvas'); sc.width = w; sc.height = h;
+      const sCtx = sc.getContext('2d');
+
+      const og = ctx.createLinearGradient(0, 0, 0, h);
+      og.addColorStop(0, '#0f3962'); og.addColorStop(0.5, '#07588c'); og.addColorStop(1, '#0d3357');
+      ctx.fillStyle = og; ctx.fillRect(0, 0, w, h);
+      sCtx.fillStyle = '#404040'; sCtx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(125,211,252,0.14)'; ctx.lineWidth = 1.2;
+      for (let lon = -180; lon <= 180; lon += 15) {
+        const x = ((lon + 180) / 360) * w;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let lat = -75; lat <= 75; lat += 15) {
+        const y = ((90 - lat) / 180) * h;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      const toXY = (lon, lat) => [((lon + 180) / 360) * w, ((90 - lat) / 180) * h];
+      const drawPoly = (pts, fill = 'rgba(34,118,108,0.92)') => {
+        const trace = (t) => {
+          t.beginPath();
+          pts.forEach(([lo, la], i) => { const [x, y] = toXY(lo, la); i ? t.lineTo(x, y) : t.moveTo(x, y); });
+          t.closePath(); t.lineJoin = 'round';
+        };
+        trace(ctx); ctx.fillStyle = fill; ctx.fill();
+        ctx.strokeStyle = 'rgba(165,243,252,0.42)'; ctx.lineWidth = 2; ctx.stroke();
+        trace(sCtx); sCtx.fillStyle = '#080808'; sCtx.fill();
+      };
+
+      drawPoly([[-168,66],[-140,70],[-110,68],[-82,62],[-62,52],[-66,44],[-76,35],[-81,25],[-83,29],[-97,26],[-96,19],[-83,10],[-79,9],[-88,16],[-105,20],[-117,32],[-125,49],[-138,59],[-162,56]]);
+      drawPoly([[-52,60],[-20,70],[-28,82],[-55,80],[-60,72]], 'rgba(176,220,245,0.68)');
+      drawPoly([[-79,9],[-62,10],[-35,-6],[-38,-16],[-48,-26],[-56,-34],[-66,-54],[-73,-48],[-72,-18],[-81,-5]]);
+      drawPoly([[-9,37],[2,43],[14,45],[28,41],[32,48],[42,58],[30,68],[16,70],[5,60],[-4,49],[-9,43]]);
+      drawPoly([[-17,15],[-5,35],[10,36],[32,31],[43,12],[51,11],[41,-10],[33,-26],[20,-34],[14,-22],[8,4],[-8,4]]);
+      drawPoly([[28,41],[42,58],[68,70],[115,72],[168,66],[155,52],[136,44],[122,38],[120,24],[108,12],[98,8],[80,8],[66,24],[56,22],[44,12],[36,30]]);
+      drawPoly([[114,-22],[128,-14],[142,-11],[153,-28],[149,-37],[132,-32],[115,-34]]);
+      drawPoly([[172,-35],[178,-37],[174,-43],[168,-46],[171,-40]]);
+      drawPoly([[130,31],[136,35],[141,38],[145,44],[140,42],[134,35]]);
+      drawPoly([[-6,50],[2,52],[0,58],[-5,57]]);
+
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const map = new THREE.CanvasTexture(c); map.anisotropy = maxAniso;
+      const spec = new THREE.CanvasTexture(sc); spec.anisotropy = maxAniso;
+      return { map, spec };
+    }
+
+    function createCloudTexture() {
+      const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+      const ctx = c.getContext('2d');
+      for (let i = 0; i < 180; i++) {
+        const x = Math.random() * 2048, y = Math.random() * 1024;
+        const rx = 44 + Math.random() * 160, ry = 14 + Math.random() * 44;
+        const g = ctx.createRadialGradient(x, y, 4, x, y, rx);
+        g.addColorStop(0, 'rgba(230,248,255,0.22)');
+        g.addColorStop(1, 'rgba(230,248,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }
+
+    const { map: earthTex, spec: specTex } = createEarthTextures();
+    const earthMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(GLOBE_RADIUS, 96, 72),
+      new THREE.MeshPhongMaterial({ map: earthTex, specularMap: specTex, specular: 0x1f3a52, shininess: 35 })
+    );
+    const cloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(GLOBE_RADIUS * 1.011, 96, 72),
+      new THREE.MeshPhongMaterial({ map: createCloudTexture(), transparent: true, opacity: 0.65, depthWrite: false, specular: 0x000000 })
+    );
+    const atmoMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(GLOBE_RADIUS * 1.13, 64, 64),
+      new THREE.ShaderMaterial({
+        vertexShader: `varying vec3 vNormal; void main(){ vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `varying vec3 vNormal; void main(){ float intensity = pow(0.68 - dot(vNormal, vec3(0.0,0.0,1.0)), 3.4); gl_FragColor = vec4(0.18,0.76,1.0,1.0) * intensity * 1.05; }`,
+        blending: THREE.AdditiveBlending, side: THREE.BackSide, transparent: true, depthWrite: false
+      })
+    );
+    scene.add(earthMesh, cloudMesh, atmoMesh);
+
+    const padPinsGroup = new THREE.Group();
+    const trajectoryGroup = new THREE.Group();
+    const coneGroup = new THREE.Group();
+    const observerGroup = new THREE.Group();
+    let observerPinMesh = null;
+    scene.add(padPinsGroup, trajectoryGroup, coneGroup, observerGroup);
+
+    const rocketMarker = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    rocketMarker.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })));
+    rocketMarker.visible = false;
+    scene.add(rocketMarker);
+
+    let milestoneMeshes = [];
+    let currentTrajectoryPoints = [];
+    const MILESTONES = [
+      { t: 72, label: 'Max-Q', desc: 'Maximum dynamic pressure' },
+      { t: 155, label: 'MECO', desc: 'Main Engine Cutoff' },
+      { t: 162, label: 'Stage Sep', desc: 'Stage separation' },
+      { t: 215, label: 'Fairing Deploy', desc: 'Payload fairing jettison' },
+      { t: 520, label: 'SECO', desc: 'Second Engine Cutoff' }
+    ];
+
+    function renderPadPins() {
+      while (padPinsGroup.children.length) padPinsGroup.remove(padPinsGroup.children[0]);
+      state.launches.forEach((l) => {
+        const isSel = state.selectedLaunch && state.selectedLaunch.id === l.id;
+        const pos = latLonToVec3(l.lat, l.lon, GLOBE_RADIUS * 1.008);
+        const color = isSel ? 0x38bdf8 : (l.twilightFlag && state.layers.twilight ? 0xfbbf24 : 0x22c55e);
+        const pin = new THREE.Mesh(new THREE.SphereGeometry(isSel ? 0.12 : 0.085, 16, 16), new THREE.MeshBasicMaterial({ color }));
+        pin.position.copy(pos);
+        pin.userData = { launchId: l.id };
+        const halo = new THREE.Mesh(new THREE.RingGeometry(isSel ? 0.16 : 0.11, isSel ? 0.23 : 0.16, 24), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: isSel ? 0.85 : 0.55 }));
+        halo.position.copy(pos); halo.lookAt(0, 0, 0);
+        padPinsGroup.add(pin, halo);
+      });
+    }
+
+    function destinationPoint(latDeg, lonDeg, bearingDeg, distKm) {
+      const toRad = Math.PI / 180, toDeg = 180 / Math.PI;
+      const dR = distKm / EARTH_RADIUS_KM, brng = bearingDeg * toRad;
+      const lat1 = latDeg * toRad, lon1 = lonDeg * toRad;
+      const lat2 = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.cos(dR) + Math.cos(lat1) * Math.sin(dR) * Math.cos(brng))));
+      const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(dR) * Math.cos(lat1), Math.cos(dR) - Math.sin(lat1) * Math.sin(lat2));
+      return { lat: lat2 * toDeg, lon: lon2 * toDeg };
+    }
+
+    function computeAzimuth(latDeg, incDeg) {
+      const cosLat = Math.cos(latDeg * Math.PI / 180);
+      if (Math.abs(cosLat) < 1e-4) return 90;
+      const ratio = Math.max(-1, Math.min(1, Math.cos(incDeg * Math.PI / 180) / cosLat));
+      let az = Math.asin(ratio) * 180 / Math.PI;
+      return incDeg > 90 ? 180 - az : az;
+    }
+
+    function buildTrajectory(launch) {
+      while (trajectoryGroup.children.length) trajectoryGroup.remove(trajectoryGroup.children[0]);
+      milestoneMeshes = [];
+      currentTrajectoryPoints = [];
+      const az = computeAzimuth(launch.lat, launch.inclination);
+      const pts3 = [];
+      const steps = 120;
+
+      for (let i = 0; i <= steps; i++) {
+        const frac = i / steps;
+        const t = frac * SIM_DURATION_SEC;
+        const altKm = 210 * Math.pow(frac, 1.35);
+        const rangeKm = 1850 * Math.pow(frac, 1.45);
+        const velKms = 7.65 * Math.pow(frac, 0.85);
+        const dest = destinationPoint(launch.lat, launch.lon, az, rangeKm);
+        const r = GLOBE_RADIUS + (altKm / EARTH_RADIUS_KM) * GLOBE_RADIUS * 14;
+        const pos3 = latLonToVec3(dest.lat, dest.lon, r);
+        currentTrajectoryPoints.push({ t, altKm, rangeKm, velKms, lat: dest.lat, lon: dest.lon, pos3 });
+        pts3.push(pos3);
+      }
+
+      if (!state.layers.path) return;
+
+      const lineColor = launch.twilightFlag && state.layers.twilight ? 0xfbbf24 : 0x38bdf8;
+      trajectoryGroup.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts3),
+        new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: 0.9 })
+      ));
+
+      MILESTONES.forEach((m) => {
+        let pt = currentTrajectoryPoints[0];
+        for (const p of currentTrajectoryPoints) { if (p.t <= m.t) pt = p; else break; }
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.068, 12, 12),
+          new THREE.MeshBasicMaterial({ color: 0xe0f2fe })
+        );
+        dot.position.copy(pt.pos3);
+        dot.userData = { milestone: m };
+        trajectoryGroup.add(dot);
+        milestoneMeshes.push(dot);
+      });
+    }
+
+    function updateVisibilityConeAndRocket() {
+      while (coneGroup.children.length) coneGroup.remove(coneGroup.children[0]);
+      while (observerGroup.children.length) observerGroup.remove(observerGroup.children[0]);
+      observerPinMesh = null;
+      if (!state.selectedLaunch || !currentTrajectoryPoints.length) { rocketMarker.visible = false; return; }
+
+      let pt = currentTrajectoryPoints[0];
+      for (const p of currentTrajectoryPoints) { if (p.t <= state.simTimeSec) pt = p; else break; }
+
+      rocketMarker.visible = true;
+      rocketMarker.position.copy(pt.pos3);
+
+      const mins = String(Math.floor(state.simTimeSec / 60)).padStart(2, '0');
+      const secs = String(Math.floor(state.simTimeSec % 60)).padStart(2, '0');
+      document.getElementById('sim-clock').textContent = `T+${mins}:${secs}`;
+      document.getElementById('tel-alt').textContent = pt.altKm.toFixed(1);
+      document.getElementById('tel-vel').textContent = pt.velKms.toFixed(2);
+      document.getElementById('tel-rng').textContent = pt.rangeKm.toFixed(0);
+
+      if (state.layers.cone) {
+        const h = Math.max(pt.altKm, 1.5);
+        const horizonKm = Math.min(Math.sqrt(2 * EARTH_RADIUS_KM * h + h * h), 2800);
+        const segs = 72, ringPts = [];
+        for (let i = 0; i <= segs; i++) {
+          const p = destinationPoint(pt.lat, pt.lon, (i / segs) * 360, horizonKm);
+          ringPts.push(latLonToVec3(p.lat, p.lon, GLOBE_RADIUS * 1.006));
+        }
+        coneGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })));
+        const verts = [];
+        for (let i = 0; i < segs; i++) verts.push(pt.pos3.x, pt.pos3.y, pt.pos3.z, ringPts[i].x, ringPts[i].y, ringPts[i].z, ringPts[i + 1].x, ringPts[i + 1].y, ringPts[i + 1].z);
+        const cg = new THREE.BufferGeometry();
+        cg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        coneGroup.add(new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })));
+      }
+
+      const hasObserver = Number.isFinite(state.observer.lat) && Number.isFinite(state.observer.lon);
+      if (state.layers.observer && hasObserver) {
+        const obsVec = latLonToVec3(state.observer.lat, state.observer.lon, GLOBE_RADIUS * 1.009);
+        const pin = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 16), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+        pin.position.copy(obsVec);
+        pin.userData = { isObserverPin: true };
+        observerPinMesh = pin;
+        observerGroup.add(pin);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([obsVec, pt.pos3]), new THREE.LineDashedMaterial({ color: 0xfbbf24, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.78 }));
+        line.computeLineDistances();
+        observerGroup.add(line);
+      }
+
+      if (hasObserver) {
+        const toRad = Math.PI / 180, toDeg = 180 / Math.PI;
+        const lat1 = state.observer.lat * toRad, lon1 = state.observer.lon * toRad;
+        const lat2 = pt.lat * toRad, lon2 = pt.lon * toRad;
+        const dLon = lon2 - lon1;
+        const az = (Math.atan2(Math.sin(dLon) * Math.cos(lat2), Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)) * toDeg + 360) % 360;
+        const c = Math.acos(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(dLon))));
+        const el = Math.atan2((EARTH_RADIUS_KM + pt.altKm) * Math.cos(c) - EARTH_RADIUS_KM, (EARTH_RADIUS_KM + pt.altKm) * Math.sin(c)) * toDeg;
+        document.getElementById('tel-azel').textContent = `${az.toFixed(0)}° / ${el >= 0 ? el.toFixed(1) + '°' : el.toFixed(1) + '° (below)'}`;
+      } else {
+        document.getElementById('tel-azel').textContent = '--° / --°';
+      }
+    }
+
+    function updateVisibilityConeAndRocket() {
+      while (coneGroup.children.length) coneGroup.remove(coneGroup.children[0]);
+      while (observerGroup.children.length) observerGroup.remove(observerGroup.children[0]);
+      if (!state.selectedLaunch || !currentTrajectoryPoints.length) { rocketMarker.visible = false; return; }
+
+      let pt = currentTrajectoryPoints[0];
+      for (const p of currentTrajectoryPoints) { if (p.t <= state.simTimeSec) pt = p; else break; }
+
+      rocketMarker.visible = true;
+      rocketMarker.position.copy(pt.pos3);
+
+      const mins = String(Math.floor(state.simTimeSec / 60)).padStart(2, '0');
+      const secs = String(Math.floor(state.simTimeSec % 60)).padStart(2, '0');
+      document.getElementById('sim-clock').textContent = `T+${mins}:${secs}`;
+      document.getElementById('tel-alt').textContent = pt.altKm.toFixed(1);
+      document.getElementById('tel-vel').textContent = pt.velKms.toFixed(2);
+      document.getElementById('tel-rng').textContent = pt.rangeKm.toFixed(0);
+
+      if (state.layers.cone) {
+        const h = Math.max(pt.altKm, 1.5);
+        const horizonKm = Math.min(Math.sqrt(2 * EARTH_RADIUS_KM * h + h * h), 2800);
+        const segs = 72, ringPts = [];
+        for (let i = 0; i <= segs; i++) {
+          const p = destinationPoint(pt.lat, pt.lon, (i / segs) * 360, horizonKm);
+          ringPts.push(latLonToVec3(p.lat, p.lon, GLOBE_RADIUS * 1.006));
+        }
+        coneGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ringPts), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })));
+        const verts = [];
+        for (let i = 0; i < segs; i++) verts.push(pt.pos3.x, pt.pos3.y, pt.pos3.z, ringPts[i].x, ringPts[i].y, ringPts[i].z, ringPts[i + 1].x, ringPts[i + 1].y, ringPts[i + 1].z);
+        const cg = new THREE.BufferGeometry();
+        cg.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        coneGroup.add(new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })));
+      }
+
+      const obsVec = latLonToVec3(state.observer.lat, state.observer.lon, GLOBE_RADIUS * 1.009);
+      if (state.layers.observer) {
+        const pin = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+        pin.position.copy(obsVec);
+        observerGroup.add(pin);
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([obsVec, pt.pos3]), new THREE.LineDashedMaterial({ color: 0xfbbf24, dashSize: 0.15, gapSize: 0.1, transparent: true, opacity: 0.78 }));
+        line.computeLineDistances();
+        observerGroup.add(line);
+      }
+
+      const toRad = Math.PI / 180, toDeg = 180 / Math.PI;
+      const lat1 = state.observer.lat * toRad, lon1 = state.observer.lon * toRad;
+      const lat2 = pt.lat * toRad, lon2 = pt.lon * toRad;
+      const dLon = lon2 - lon1;
+      const az = (Math.atan2(Math.sin(dLon) * Math.cos(lat2), Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)) * toDeg + 360) % 360;
+      const c = Math.acos(Math.max(-1, Math.min(1, Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(dLon))));
+      const el = Math.atan2((EARTH_RADIUS_KM + pt.altKm) * Math.cos(c) - EARTH_RADIUS_KM, (EARTH_RADIUS_KM + pt.altKm) * Math.sin(c)) * toDeg;
+      document.getElementById('tel-azel').textContent = `${az.toFixed(0)}° / ${el >= 0 ? el.toFixed(1) + '°' : el.toFixed(1) + '° (below)'}`;
+    }
+
+    function formatCountdown(isoNet) {
+      const diff = new Date(isoNet).getTime() - Date.now();
+      const abs = Math.abs(diff);
+      return `${diff >= 0 ? 'T-' : 'T+'}${String(Math.floor(abs / 3600000)).padStart(2, '0')}:${String(Math.floor((abs % 3600000) / 60000)).padStart(2, '0')}:${String(Math.floor((abs % 60000) / 1000)).padStart(2, '0')}`;
+    }
+
+    function renderQueue() {
+      const list = document.getElementById('launch-queue-list');
+      document.getElementById('queue-count').textContent = `${state.launches.length} missions scheduled`;
+      list.innerHTML = '';
+      state.launches.forEach((l) => {
+        const isSel = state.selectedLaunch && state.selectedLaunch.id === l.id;
+        const card = document.createElement('div');
+        card.className = `queue-item p-2.5 flex flex-col gap-1 ${isSel ? 'selected' : ''}`;
+        const stCls = l.status === 'GO' ? 'badge-go' : (l.status === 'HOLD' ? 'badge-amber' : 'badge-aqua');
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="text-xs font-semibold text-white leading-snug line-clamp-1">${l.name}</div>
+            <span class="badge ${stCls} shrink-0">${l.status}</span>
+          </div>
+          <div class="flex items-center justify-between text-[10px] text-sky-200/80">
+            <span class="truncate">${l.provider} • ${l.orbitAbbrev}</span>
+            ${l.twilightFlag ? '<span class="text-amber-300 font-semibold">Twilight</span>' : ''}
+          </div>
+          <div class="flex items-center justify-between pt-0.5">
+            <span class="text-[10px] text-sky-300/70 truncate">${l.locationName}</span>
+            <span class="text-[11px] font-bold text-emerald-300 tabular-nums countdown-item" data-net="${l.net}">${formatCountdown(l.net)}</span>
+          </div>`;
+        card.addEventListener('click', () => selectLaunch(l.id, true));
+        list.appendChild(card);
+      });
+    }
+
+    function renderDetails(l) {
+      document.getElementById('detail-provider').textContent = l.provider;
+      const stCls = l.status === 'GO' ? 'badge-go' : (l.status === 'HOLD' ? 'badge-amber' : 'badge-aqua');
+      document.getElementById('mission-details-body').innerHTML = `
+        <div class="flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="badge ${stCls}">${l.statusDesc}</span>
+            <span class="badge badge-aqua">${l.orbitAbbrev}</span>
+            ${l.twilightFlag ? '<span class="badge badge-amber">Twilight Jellyfish</span>' : ''}
+          </div>
+          <h3 class="text-sm font-bold text-white leading-snug">${l.name}</h3>
+          <div class="text-lg font-bold text-emerald-300 tabular-nums countdown-item" data-net="${l.net}">${formatCountdown(l.net)}</div>
+        </div>
+        <p class="text-[11.5px] text-sky-100/90 leading-relaxed">${l.mission}</p>
+        <div class="grid grid-cols-2 gap-2 text-[11px]">
+          <div class="p-2 rounded-lg bg-slate-950/35 border border-sky-200/15"><div class="text-[9.5px] uppercase text-sky-300/75">Vehicle</div><div class="font-semibold text-white mt-0.5">${l.rocket}</div></div>
+          <div class="p-2 rounded-lg bg-slate-950/35 border border-sky-200/15"><div class="text-[9.5px] uppercase text-sky-300/75">Orbit</div><div class="font-semibold text-white mt-0.5">${l.orbitAbbrev} (${l.inclination.toFixed(1)}°)</div></div>
+          <div class="p-2 rounded-lg bg-slate-950/35 border border-sky-200/15"><div class="text-[9.5px] uppercase text-sky-300/75">Window</div><div class="font-semibold text-white mt-0.5">${l.windowType}</div></div>
+          <div class="p-2 rounded-lg bg-slate-950/35 border border-sky-200/15"><div class="text-[9.5px] uppercase text-sky-300/75">Booster</div><div class="font-semibold text-white mt-0.5 truncate">${l.booster}</div></div>
+        </div>
+        ${l.webcast ? `<a href="${l.webcast}" target="_blank" rel="noopener noreferrer" class="aero-btn aero-btn-emerald w-full py-2">Open Live Stream</a>` : ''}`;
+    }
+
+    function selectLaunch(id, flyTo = false) {
+      const found = state.launches.find((l) => l.id === id);
+      if (!found) return;
+      state.selectedLaunch = found;
+      renderQueue();
+      renderDetails(found);
+      renderPadPins();
+      buildTrajectory(found);
+      updateVisibilityConeAndRocket();
+      if (flyTo) {
+        targetCamLat = Math.max(-65, Math.min(70, found.lat));
+        targetCamLon = found.lon;
+        targetCamRadius = 11.2;
+      }
+    }
+
+    /* Controls & Events */
+    let isDragging = false, lastPointer = { x: 0, y: 0 }, downPos = { x: 0, y: 0 };
+    const raycaster = new THREE.Raycaster(), mouse = new THREE.Vector2();
+
+    function updateObserverFromPoint(lat, lon) {
+      state.observer.lat = Math.max(-90, Math.min(90, lat));
+      state.observer.lon = Math.max(-180, Math.min(180, lon));
+      document.getElementById('obs-lat').value = state.observer.lat.toFixed(2);
+      document.getElementById('obs-lon').value = state.observer.lon.toFixed(2);
+      document.getElementById('obs-label').textContent = `${state.observer.lat.toFixed(2)}°, ${state.observer.lon.toFixed(2)}°`;
+      updateVisibilityConeAndRocket();
+    }
+
+    container.addEventListener('pointerdown', (e) => {
+      downPos = lastPointer = { x: e.clientX, y: e.clientY };
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+
+      if (observerPinMesh && raycaster.intersectObject(observerPinMesh).length) {
+        state.isDraggingPin = true;
+        container.style.cursor = 'grabbing';
+        return;
+      }
+      isDragging = true;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (state.isDraggingPin) {
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+        const hits = raycaster.intersectObject(earthMesh);
+        if (hits.length) {
+          const { lat, lon } = vec3ToLatLon(hits[0].point);
+          updateObserverFromPoint(lat, lon);
+        }
+        return;
+      }
+      if (!isDragging) return;
+      targetCamLon -= (e.clientX - lastPointer.x) * 0.28;
+      targetCamLat = Math.max(-80, Math.min(80, targetCamLat + (e.clientY - lastPointer.y) * 0.28));
+      lastPointer = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (state.isDraggingPin) {
+        state.isDraggingPin = false;
+        container.style.cursor = state.isPlacingPin ? 'crosshair' : 'grab';
+        showToast(`Pin moved to ${state.observer.lat.toFixed(2)}°, ${state.observer.lon.toFixed(2)}°`);
+        return;
+      }
+      if (!isDragging) return;
+      isDragging = false;
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) < 5) {
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(mouse, camera);
+        if (state.isPlacingPin) {
+          const earthHits = raycaster.intersectObject(earthMesh);
+          if (earthHits.length) {
+            const { lat, lon } = vec3ToLatLon(earthHits[0].point);
+            updateObserverFromPoint(lat, lon);
+            state.isPlacingPin = false;
+            document.getElementById('place-pin-btn').textContent = 'Place Pin';
+            container.style.cursor = 'grab';
+            showToast(`Pin placed at ${lat.toFixed(2)}°, ${lon.toFixed(2)}°`);
+          }
+          return;
+        }
+        const msHits = raycaster.intersectObjects(milestoneMeshes);
+        if (msHits.length) {
+          const m = msHits[0].object.userData.milestone;
+          state.simTimeSec = m.t;
+          document.getElementById('timeline-slider').value = m.t;
+          updateVisibilityConeAndRocket();
+          showToast(`${m.label}: ${m.desc}`);
+          return;
+        }
+        const pinHits = raycaster.intersectObjects(padPinsGroup.children);
+        for (const h of pinHits) if (h.object.userData.launchId) { selectLaunch(h.object.userData.launchId, true); break; }
+      }
+    });
+    container.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      targetCamRadius = Math.max(7.2, Math.min(24, targetCamRadius + e.deltaY * 0.01));
+    }, { passive: false });
+
+    document.querySelectorAll('.aero-toggle[data-layer]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const key = el.dataset.layer;
+        state.layers[key] = !state.layers[key];
+        el.classList.toggle('active', state.layers[key]);
+        if (key === 'clouds') cloudMesh.visible = state.layers.clouds;
+        if (key === 'path' || key === 'twilight') { if (state.selectedLaunch) buildTrajectory(state.selectedLaunch); renderPadPins(); }
+        if (key === 'cone' || key === 'observer') updateVisibilityConeAndRocket();
+        if (key === 'terminator') updateSolarLighting();
+      });
+    });
+
+    const slider = document.getElementById('timeline-slider');
+    slider.addEventListener('input', () => { state.simTimeSec = parseFloat(slider.value); updateVisibilityConeAndRocket(); });
+
+    document.getElementById('play-pause-btn').addEventListener('click', () => {
+      state.isPlaying = !state.isPlaying;
+      document.getElementById('play-label').textContent = state.isPlaying ? 'Pause' : 'Play';
+    });
+    document.getElementById('reset-sim-btn').addEventListener('click', () => {
+      state.isPlaying = false;
+      state.simTimeSec = 0;
+      document.getElementById('timeline-slider').value = 0;
+      document.getElementById('play-label').textContent = 'Play';
+      updateVisibilityConeAndRocket();
+    });
+    document.getElementById('place-pin-btn').addEventListener('click', () => {
+      state.isPlacingPin = !state.isPlacingPin;
+      document.getElementById('place-pin-btn').textContent = state.isPlacingPin ? 'Cancel' : 'Place Pin';
+      container.style.cursor = state.isPlacingPin ? 'crosshair' : 'grab';
+      if (state.isPlacingPin) showToast('Click anywhere on the globe to drop your pin');
+    });
+    document.getElementById('apply-obs-btn').addEventListener('click', () => {
+      const lat = parseFloat(document.getElementById('obs-lat').value);
+      const lon = parseFloat(document.getElementById('obs-lon').value);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        state.observer.lat = Math.max(-90, Math.min(90, lat));
+        state.observer.lon = Math.max(-180, Math.min(180, lon));
+        document.getElementById('obs-label').textContent = `${state.observer.lat.toFixed(2)}°, ${state.observer.lon.toFixed(2)}°`;
+        updateVisibilityConeAndRocket();
+      }
+    });
+    document.getElementById('geo-btn').addEventListener('click', () => {
+      if (!navigator.geolocation) return showToast('Geolocation not supported');
+      navigator.geolocation.getCurrentPosition((p) => {
+        state.observer.lat = p.coords.latitude; state.observer.lon = p.coords.longitude;
+        document.getElementById('obs-lat').value = p.coords.latitude.toFixed(2);
+        document.getElementById('obs-lon').value = p.coords.longitude.toFixed(2);
+        document.getElementById('obs-label').textContent = 'My GPS Location';
+        updateVisibilityConeAndRocket();
+      }, () => showToast('Location denied — enter Lat/Lon manually'));
+    });
+
+    const bindCollapse = (b, p) => {
+      const btn = document.getElementById(b), panel = document.getElementById(p);
+      btn.addEventListener('click', () => { btn.textContent = panel.classList.toggle('panel-collapsed') ? 'Show' : 'Hide'; });
+    };
+    bindCollapse('collapse-queue-btn', 'queue-panel');
+    bindCollapse('collapse-details-btn', 'details-panel');
+    bindCollapse('toggle-overlays-collapse', 'overlays-panel');
+
+    function updateSolarLighting() {
+      if (!state.layers.terminator) { sunLight.intensity = 0.95; ambientLight.intensity = 0.9; hemiLight.intensity = 0.45; return; }
+      const sub = getSubsolarPoint(new Date());
+      sunLight.position.copy(latLonToVec3(sub.lat, sub.lon, 30));
+      sunLight.intensity = 1.12; ambientLight.intensity = 0.36; hemiLight.intensity = 0.32;
+    }
+
+    setInterval(() => {
+      const now = new Date();
+      document.getElementById('utc-clock').textContent = `UTC ${now.toISOString().slice(11, 19)} • 72h Launch Window`;
+      document.querySelectorAll('.countdown-item').forEach((el) => { el.textContent = formatCountdown(el.dataset.net); });
+      updateSolarLighting();
+    }, 1000);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - state.lastFrameTs) / 1000);
+      state.lastFrameTs = now;
+      camLat += (targetCamLat - camLat) * 0.08;
+      camLon += (targetCamLon - camLon) * 0.08;
+      camRadius += (targetCamRadius - camRadius) * 0.08;
+      camera.position.copy(latLonToVec3(camLat, camLon, camRadius));
+      camera.lookAt(0, 0, 0);
+      cloudMesh.rotation.y += dt * 0.008;
+      if (state.isPlaying) {
+        state.simTimeSec += dt * 18;
+        if (state.simTimeSec >= SIM_DURATION_SEC) { state.simTimeSec = SIM_DURATION_SEC; state.isPlaying = false; document.getElementById('play-label').textContent = 'Play'; }
+        slider.value = Math.round(state.simTimeSec);
+        updateVisibilityConeAndRocket();
+      }
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      updateSolarLighting();
+      fetchLaunches();
+      animate(performance.now());
+    };
+  </script>
+</body>
+</html>
